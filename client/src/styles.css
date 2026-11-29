@@ -121,12 +121,16 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .hero{width:100%;max-height:240px;object-fit:cover;border-radius:12px}
 .title{display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
 .muted{color:var(--mute);font-size:.85rem}
-.stepper{display:flex;justify-content:space-between;margin:6px 0}
-.stepper div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:.72rem;color:var(--mute);text-align:center}
-.stepper i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:.75rem;font-weight:700;background:#e2e8f0}
-.stepper .done i{background:#16a34a;color:#fff}
-.stepper .now i{background:var(--brand);color:#fff}
-.stepper .now{color:var(--brand);font-weight:700}
+.stepper{display:flex;justify-content:space-between;margin:10px 0 6px}
+.stepper div{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:.72rem;color:var(--mute);text-align:center}
+.stepper i{position:relative;z-index:1;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:.75rem;font-weight:700;background:#e2e8f0;color:#64748b;transition:background .3s}
+/* line from the previous step to this one: grey until the issue has reached this step, then green */
+.stepper div+div::before{content:'';position:absolute;top:11px;right:50%;width:100%;height:4px;border-radius:2px;background:#e2e8f0;transition:background .3s}
+.stepper .reached i{background:#16a34a;color:#fff}
+.stepper .reached::before{background:#16a34a}
+.stepper .reached{color:#166534}
+.stepper .now i{box-shadow:0 0 0 4px #bbf7d0}
+.stepper .now{font-weight:700}
 .field select{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
 .photos{display:flex;gap:8px;overflow-x:auto}
 .photos img{width:90px;height:90px;object-fit:cover;border-radius:10px}
@@ -263,3 +267,12 @@ input[type=range]{width:100%;accent-color:var(--brand)}
   .filters .search{min-width:100%}
   .table-wrap table{min-width:720px}
 }
+
+.panel-switch{display:flex;margin:12px 14px 0;flex-shrink:0}
+.panel-switch button{flex:1;justify-content:center;padding:8px 10px;transition:background .15s,color .15s}
+.panel .empty{padding:16px 18px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.panel .empty p{margin:0}
+
+.own{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px dashed #93c5fd;border-radius:12px;background:#f8fbff}
+.own h4,.own p{margin:0}
+.own textarea,.own input{font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card);width:100%}

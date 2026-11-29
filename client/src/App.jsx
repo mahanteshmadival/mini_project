@@ -44,6 +44,7 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState(0);
+  const [panel, setPanel] = useState('latest'); // right side: 'latest' reports or 'mine' (the ones I reported)
   // After a reload (a phone restarts the page when you come back from the gallery) reopen the half-filled report
   const [modal, setModal] = useState(() => (user && sessionStorage.getItem('reportDraft') ? 'report' : null)); // 'report' | 'login' | 'account'
   const [toast, setToast] = useState('');
@@ -60,6 +61,8 @@ export default function App() {
   );
   // Right panel: newest first (the list under the map stays highest priority first)
   const latest = useMemo(() => [...sorted].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)), [sorted]);
+  const mine = useMemo(() => latest.filter((i) => i.mine), [latest]);
+  const myTotal = useMemo(() => issues.filter((i) => i.mine).length, [issues]);
   const counts = useMemo(() => issues.reduce((c, i) => ({ ...c, [i.type]: (c[i.type] ?? 0) + 1 }), { all: issues.length }), [issues]);
   const current = issues.find((i) => i._id === selected);
 
@@ -71,7 +74,7 @@ export default function App() {
   };
   const onCreated = ({ merged, already, issue }) => {
     put(issue); setFilter('all'); setQuery(''); setView('map'); setSelected(issue._id); setFocus((n) => n + 1); setModal(null);
-    notify(already ? 'You have already reported this issue.'
+    notify(already ? 'You have already reported this issue, so it is not counted twice. Another person reporting or liking it raises its priority.'
       : merged ? `Already reported nearby, so your report was added to it (${issue.count} reports now).` : 'Report submitted');
   };
 
@@ -134,9 +137,20 @@ export default function App() {
               </section>
             </div>
             <aside className="panel">
-              <h2>Latest reports <span className="count">{latest.length}</span></h2>
+              <div className="seg panel-switch" role="group" aria-label="Which reports to show">
+                <button type="button" aria-pressed={panel === 'latest'} onClick={() => setPanel('latest')}>Latest reports</button>
+                <button type="button" aria-pressed={panel === 'mine'} onClick={() => setPanel('mine')}>My reports{user ? ` (${myTotal})` : ''}</button>
+              </div>
+              <h2>{panel === 'mine' ? 'Reported by me' : 'Latest reports'} <span className="count">{panel === 'mine' ? (user ? mine.length : 0) : latest.length}</span></h2>
               {state === 'loading' && <div className="grid">{[0, 1, 2].map((n) => <div key={n} className="skel" />)}</div>}
-              {latest.length > 0 && <IssueList issues={latest} selectedId={selected} onOpen={openIssue} onLike={like} />}
+              {panel === 'latest' && latest.length > 0 && <IssueList issues={latest} selectedId={selected} onOpen={openIssue} onLike={like} />}
+              {panel === 'mine' && !user && (
+                <div className="empty"><p>Sign in to see the issues you have reported.</p><button className="primary" onClick={() => setModal('login')}>Sign in</button></div>
+              )}
+              {panel === 'mine' && user && mine.length > 0 && <IssueList issues={mine} selectedId={selected} onOpen={openIssue} onLike={like} />}
+              {panel === 'mine' && user && state === 'ready' && mine.length === 0 && (
+                <div className="empty"><p>{myTotal ? 'None of your reports match the filters.' : `You haven't reported anything in ${district.name} yet.`}</p></div>
+              )}
             </aside>
           </main>
         </>

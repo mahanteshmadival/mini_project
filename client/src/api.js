@@ -28,6 +28,7 @@ export const transferIssue = (id, type) => patch(`/api/issues/${id}/transfer`, {
 export const addNote = (id, text, internal) => call(`/api/issues/${id}/notes`, { method: 'POST', json: { text, internal } });
 export const removeNote = (id, noteId) => call(`/api/issues/${id}/notes/${noteId}`, { method: 'DELETE' });
 export const addAfterPhoto = (id, file) => { const f = new FormData(); f.append('photo', file); return call(`/api/issues/${id}/after-photo`, { method: 'POST', body: f }); };
+export const editIssue = (id, fields) => patch(`/api/issues/${id}`, fields);
 export const deleteIssue = (id) => call(`/api/issues/${id}`, { method: 'DELETE' });
 export const bulkIssues = (json) => call('/api/issues/bulk', { method: 'POST', json });
 

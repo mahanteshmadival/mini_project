@@ -153,3 +153,47 @@ test('toCsv: quotes, commas, newlines, and spreadsheet formulas are made harmles
   assert.ok(row.startsWith(`"'=HYPERLINK(""x"")"`), row);
   assert.ok(row.includes('"Main, 1st\ncross"')); assert.ok(row.includes(',13,76.1,')); assert.ok(row.includes('2026-01-01T00:00:00.000Z'));
 });
+
+test('shape: mine is true only for people who reported the issue (including merged reports)', () => {
+  const doc = { count: 2, reporters: ['u1', 'u2'] };
+  assert.equal(shape(doc, 'u2').mine, true);
+  assert.equal(shape(doc, 'u9').mine, false);
+  assert.equal(shape(doc, undefined).mine, false);
+  assert.equal(shape({ count: 1 }, 'u1').mine, false); // no reporters stored
+  assert.equal('reporters' in shape(doc, 'u1'), false);
+});
+
+import { checkOwnerAction, validateEdit, isOwner } from './rules.js';
+
+test('own reports: only the creator, only while Submitted, delete only if nobody else reported it', () => {
+  const me = { _id: 'u1' }, other = { _id: 'u2' };
+  const issue = (x = {}) => ({ reporters: ['u1'], status: 'submitted', count: 1, ...x });
+  assert.equal(isOwner(me, issue()), true);
+  assert.equal(isOwner(other, issue()), false);
+  assert.equal(isOwner(null, issue()), false);
+  assert.equal(isOwner(me, { status: 'submitted' }), false); // no reporters stored
+  assert.deepEqual(checkOwnerAction(me, issue(), 'edit'), { ok: true });
+  assert.deepEqual(checkOwnerAction(me, issue(), 'delete'), { ok: true });
+  // someone else's report: neither
+  for (const a of ['edit', 'delete']) assert.equal(checkOwnerAction(other, issue(), a).code, 403);
+  // my report was merged into someone else's issue: it is not mine to change
+  const merged = issue({ reporters: ['u9', 'u1'], count: 2 });
+  for (const a of ['edit', 'delete']) assert.match(checkOwnerAction(me, merged, a).error, /made yourself/);
+  // once anyone has started on it
+  for (const status of ['review', 'assigned', 'resolved', 'closed'])
+    for (const a of ['edit', 'delete']) { const r = checkOwnerAction(me, issue({ status }), a); assert.equal(r.ok, false); assert.match(r.error, /already being handled/); }
+  // other people joined my report: edit is fine, delete is not
+  assert.equal(checkOwnerAction(me, issue({ count: 3, reporters: ['u1', 'u2', 'u3'] }), 'edit').ok, true);
+  assert.match(checkOwnerAction(me, issue({ count: 3, reporters: ['u1', 'u2', 'u3'] }), 'delete').error, /Other people/);
+});
+
+test('validateEdit: trims, limits, and only changes what was sent', () => {
+  assert.deepEqual(validateEdit({ title: '  New title ' }).value, { title: 'New title' });
+  assert.deepEqual(validateEdit({ description: '', place: ' Gate ' }).value, { description: '', place: 'Gate' });
+  assert.ok(validateEdit({ title: '   ' }).error);
+  assert.ok(validateEdit({ title: 'x'.repeat(121) }).error);
+  assert.ok(validateEdit({ description: 'x'.repeat(1001) }).error);
+  assert.ok(validateEdit({ place: 'x'.repeat(81) }).error);
+  assert.ok(validateEdit({}).error);
+  assert.deepEqual(validateEdit({ type: 'garbage', status: 'resolved', title: 'ok' }).value, { title: 'ok' }); // nothing else can be changed
+});

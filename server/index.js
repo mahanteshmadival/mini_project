@@ -12,7 +12,7 @@ import crypto from 'crypto';
 
 import {
   TYPES, STATUSES, ROLES, DUP_RADIUS_M, shape, canChangeStatus, canWork, canSeeInternal, validateReport, nearbyBox, mergeDecision, parseLatLng,
-  validateNewUser, validateUserEdit, clampRadius, computeStats, toCsv,
+  validateNewUser, validateUserEdit, clampRadius, computeStats, toCsv, checkOwnerAction, validateEdit,
 } from './rules.js';
 import { applyStatus, applyAssign, applyTransfer, applyUrgent } from './work.js';
 import { createPhoneSessions } from './phoneSessions.js';
@@ -263,12 +263,30 @@ app.post('/api/issues/:id/after-photo', auth(),
     res.json(out(req, issue));
   }));
 
-// Remove spam or a bad report (admin only)
-app.delete('/api/issues/:id', ...staff('admin'), wrap(async (req, res) => {
+// Edit your own report (title, landmark, details), only while it is still "Submitted"
+app.patch('/api/issues/:id', auth(), wrap(async (req, res) => {
   const issue = await find(req, res); if (!issue) return;
+  const ok = checkOwnerAction(req.user, issue, 'edit');
+  if (!ok.ok) return res.status(ok.code).json({ error: ok.error });
+  const v = validateEdit(req.body);
+  if (v.error) return res.status(400).json({ error: v.error });
+  Object.assign(issue, v.value);
+  await issue.save();
+  res.json(out(req, issue));
+}));
+
+// Delete a report. The person who made it can, while it is still "Submitted" and nobody else reported it.
+// An admin can delete any report (spam, bad reports).
+app.delete('/api/issues/:id', auth(), wrap(async (req, res) => {
+  const issue = await find(req, res); if (!issue) return;
+  const admin = req.user.role === 'admin';
+  if (!admin) {
+    const ok = checkOwnerAction(req.user, issue, 'delete');
+    if (!ok.ok) return res.status(ok.code).json({ error: ok.error });
+  }
   await issue.deleteOne();
   await Promise.all([issue.image, issue.resolutionImage, ...(issue.photos ?? [])].map(unlinkPhoto));
-  await audit(req.user, 'delete', issue, 'Deleted the report');
+  await audit(req.user, 'delete', issue, admin ? 'Deleted the report' : 'Deleted by the person who reported it');
   res.json({ ok: true });
 }));
 

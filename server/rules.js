@@ -1,7 +1,7 @@
 // Pure rules (no database, no Express) so they can be unit-tested: node --test
 export const TYPES = ['pothole', 'streetlight', 'garbage', 'footpath', 'waterleak'];
 export const STATUSES = ['submitted', 'review', 'assigned', 'resolved', 'closed'];
-export const DUP_RADIUS_M = 20; // same type within this distance and still open = the same issue
+export const DUP_RADIUS_M = 50; // same type within this distance and still open = the same issue
 export const ROLES = ['citizen', 'officer', 'head', 'admin'];
 export const OPEN_STATUSES = ['submitted', 'review', 'assigned'];
 export const OFFICER_STATUSES = ['review', 'assigned', 'resolved']; // officers cannot close an issue: that is the head's call
@@ -9,10 +9,12 @@ export const OFFICER_STATUSES = ['review', 'assigned', 'resolved']; // officers 
 // What the client sees: no user ids, plus like count, "liked by me" and the priority score (reports + likes).
 // Internal notes are only included when opts.manage is true (department staff and admins).
 export const shape = (doc, uid, opts = {}) => {
-  const { reporters, likes = [], assignedTo, notes = [], ...i } = doc.toObject ? doc.toObject() : doc;
+  const { reporters = [], likes = [], assignedTo, notes = [], ...i } = doc.toObject ? doc.toObject() : doc;
   return {
     ...i,
     assignedId: assignedTo ? String(assignedTo) : null,
+    mine: !!uid && reporters.some((x) => String(x) === uid),   // I reported it, or my report was merged into it
+    owned: !!uid && !!reporters[0] && String(reporters[0]) === uid, // I created it
     notes: opts.manage ? notes : notes.filter((n) => !n.internal),
     likeCount: likes.length, liked: !!uid && likes.some((x) => String(x) === uid), score: (i.count ?? 1) + likes.length,
   };
@@ -196,4 +198,40 @@ export function toCsv(issues) {
     i.place, i.district, i.location?.coordinates?.[1], i.location?.coordinates?.[0], i.assignedName, i.reporterName, i.createdAt, resolvedAtOf(i),
   ]);
   return [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
+// ---------- Citizens changing their own reports ----------
+// The person who created the issue is the first reporter (people whose report was merged in are added after them).
+export const ownerOf = (issue) => (issue.reporters?.[0] ? String(issue.reporters[0]) : null);
+export const isOwner = (u, issue) => !!u && ownerOf(issue) === String(u._id);
+
+// A creator can edit or delete their own report only while it is still "Submitted" (nobody has started on it),
+// and can delete it only if nobody else reported it too. Everyone else can do neither.
+export function checkOwnerAction(u, issue, action) {
+  const verb = action === 'delete' ? 'deleted' : 'edited';
+  if (!isOwner(u, issue)) return { ok: false, code: 403, error: 'You can only change reports that you made yourself.' };
+  if (issue.status !== 'submitted') return { ok: false, code: 403, error: `This report is already being handled, so it can no longer be ${verb}.` };
+  if (action === 'delete' && (issue.count ?? 1) > 1) return { ok: false, code: 403, error: 'Other people have reported this issue too, so it cannot be deleted.' };
+  return { ok: true };
+}
+
+// Fields a citizen may change on their report. Only the ones sent are changed.
+export function validateEdit(b) {
+  const value = {};
+  if (b.title !== undefined) {
+    const t = String(b.title).trim();
+    if (!t || t.length > 120) return { error: 'Enter a title (up to 120 characters).' };
+    value.title = t;
+  }
+  if (b.description !== undefined) {
+    const d = String(b.description).trim();
+    if (d.length > 1000) return { error: 'The details can be up to 1000 characters.' };
+    value.description = d;
+  }
+  if (b.place !== undefined) {
+    const p = String(b.place).trim();
+    if (p.length > 80) return { error: 'The landmark can be up to 80 characters.' };
+    value.place = p;
+  }
+  return Object.keys(value).length ? { value } : { error: 'Nothing to change.' };
 }

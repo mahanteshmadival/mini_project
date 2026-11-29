@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, Camera, Check, Flame, Lock, MapPin, Megaphone, ThumbsUp, Trash2, UserCheck, X } from 'lucide-react';
+import { ArrowRightLeft, Camera, Check, Flame, Lock, MapPin, Megaphone, Pencil, ThumbsUp, Trash2, UserCheck, X } from 'lucide-react';
 import { FLOW, ROLE, STATUS, TYPES } from '../constants';
-import { addAfterPhoto, addNote, ago, assignIssue, deleteIssue, removeNote, setStatus, setUrgent, transferIssue } from '../api';
+import { addAfterPhoto, addNote, ago, assignIssue, deleteIssue, editIssue, removeNote, setStatus, setUrgent, transferIssue } from '../api';
 import { canChange, canSeeInternal, canWork, statusChoices } from '../perm';
 import { HeatBadge } from './IssueList';
 
@@ -13,12 +13,19 @@ export default function Detail({ issue, user, team = [], onClose, onLike, onChan
   const [text, setText] = useState('');
   const [internal, setInternal] = useState(true);
   const [moveTo, setMoveTo] = useState('');
+  const [edit, setEdit] = useState(null); // null, or the draft { title, place, description } while the reporter edits their own report
   const fileRef = useRef(null);
   const t = TYPES[issue.type], step = FLOW.indexOf(issue.status);
   const work = canWork(user, issue), manage = canChange(user, issue), notesOk = canSeeInternal(user, issue);
   const members = team.filter((m) => m.department === issue.type);
 
   useEffect(() => { setStatusValue(issue.status); setStatusNote(''); setMoveTo(''); setErr(''); }, [issue._id, issue.status]);
+  useEffect(() => { setEdit(null); }, [issue._id]);
+
+  // The person who made the report can change it only while it is still "Submitted", and delete it only if nobody else reported it too
+  const ownReport = issue.owned && user?.role !== 'admin';
+  const canEditOwn = ownReport && issue.status === 'submitted';
+  const canDeleteOwn = canEditOwn && issue.count === 1;
   useEffect(() => {
     const esc = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', esc);
@@ -37,9 +44,14 @@ export default function Detail({ issue, user, team = [], onClose, onLike, onChan
     run('move', () => transferIssue(issue._id, moveTo));
   };
   const remove = async () => {
-    if (!confirm('Delete this report for good? This cannot be undone.')) return;
+    if (!confirm(ownReport ? 'Delete your report for good? This cannot be undone.' : 'Delete this report for good? This cannot be undone.')) return;
     setBusy('delete'); setErr('');
     try { await deleteIssue(issue._id); onDeleted(issue._id); } catch (e) { setErr(e.message); setBusy(''); }
+  };
+  const saveEdit = (e) => {
+    e.preventDefault();
+    if (!edit.title.trim()) return setErr('Enter a title (up to 120 characters).');
+    run('edit', () => editIssue(issue._id, edit), () => setEdit(null));
   };
   const upload = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) run('photo', () => addAfterPhoto(issue._id, f)); };
 
@@ -60,7 +72,7 @@ export default function Detail({ issue, user, team = [], onClose, onLike, onChan
 
         <div className="stepper">
           {FLOW.map((s, n) => (
-            <div key={s} className={n < step ? 'done' : n === step ? 'now' : ''}>
+            <div key={s} className={n < step ? 'reached done' : n === step ? 'reached now' : ''}>
               <i>{n < step ? <Check size={14} /> : n + 1}</i><span>{STATUS[s].label}</span>
             </div>
           ))}
@@ -151,6 +163,31 @@ export default function Detail({ issue, user, team = [], onClose, onLike, onChan
         <ul className="history">{issue.history?.map((x, n) => (
           <li key={n}>{STATUS[x.status]?.label} · {x.by} · {ago(x.at)}{x.note && <em> — {x.note}</em>}</li>
         ))}</ul>
+
+        {ownReport && (
+          <section className="own" aria-label="Your report">
+            <h4>Your report</h4>
+            {edit ? (
+              <form className="stack" onSubmit={saveEdit}>
+                <label className="field">Title<input required maxLength={120} value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
+                <label className="field">Nearby landmark<input maxLength={80} value={edit.place} onChange={(e) => setEdit({ ...edit, place: e.target.value })} /></label>
+                <label className="field">Details<textarea rows={3} maxLength={1000} value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></label>
+                <div className="inline">
+                  <button className="primary" disabled={!!busy}>{busy === 'edit' ? 'Saving…' : 'Save changes'}</button>
+                  <button type="button" className="ghost" disabled={!!busy} onClick={() => { setEdit(null); setErr(''); }}>Cancel</button>
+                </div>
+              </form>
+            ) : canEditOwn ? (
+              <div className="inline">
+                <button className="ghost" disabled={!!busy} onClick={() => { setErr(''); setEdit({ title: issue.title, place: issue.place ?? '', description: issue.description ?? '' }); }}><Pencil size={15} /> Edit my report</button>
+                {canDeleteOwn && <button className="ghost danger" disabled={!!busy} onClick={remove}><Trash2 size={15} /> Delete my report</button>}
+              </div>
+            ) : (
+              <p className="muted">You can edit or delete your report only while it is Submitted. This one is already being handled.</p>
+            )}
+            {canEditOwn && !canDeleteOwn && <p className="muted">Other people reported this issue too, so it can be edited but not deleted.</p>}
+          </section>
+        )}
 
         <div className="actions">
           <button className="primary" onClick={() => onLike(issue._id)}><ThumbsUp size={16} /> {issue.liked ? 'Liked' : 'Like'} · {issue.likeCount}</button>
